@@ -226,6 +226,13 @@ if (typeof document !== 'undefined') {
     myPos: null, radius: 1000, stations: [], nearby: [],
     selectedId: null, updatedAt: null, fromCache: false
   };
+  /* 實際步行距離（OSRM foot 路由，免金鑰）；失敗退直線標「直線約」 */
+  var ROUTE_URLS = [
+    'https://routing.openstreetmap.de/routed-foot/table/v1/foot/',
+    'https://router.project-osrm.org/table/v1/foot/'
+  ];
+  var routeCache = { lat: null, lng: null, map: {} };
+  var routeToken = 0;
   var map, markerLayer, myMarker;
 
   function $(id) { return document.getElementById(id); }
@@ -302,7 +309,8 @@ if (typeof document !== 'undefined') {
       (isNear ? '<div class="badge">步行最近有車</div>' : '') +
       '<div class="card-bottom"><div class="card-info">' +
       '<div class="card-addr">' + esc(s.area) + (s.area && s.addr ? '・' : '') + esc(s.addr) + '</div>' +
-      '<div class="card-dist"><span class="dist-chip">' + fmtDist(s.dist) + '</span>' +
+      '<div class="card-dist"><span class="dist-chip">' +
+      (s.actual ? fmtDist(s.dist) : '直線約 ' + fmtDist(s.dist)) + '</span>' +
       '<span>步行約 ' + s.walkMin + ' 分鐘</span></div></div>' +
       '<div class="card-right">' +
       '<div class="rent" style="color:' + colorFor(s) + '">' + s.rent + ' <small>可借</small></div>' +
@@ -317,7 +325,8 @@ if (typeof document !== 'undefined') {
       if (sug.length) {
         html += '<div class="suggest">' + sug.map(function (x) {
           return '<button class="sug-btn" data-id="' + esc(x.id) + '">' + esc(x.name) +
-            '・可借 ' + x.rent + '・' + fmtDist(x.dist) + '</button>';
+            '・可借 ' + x.rent + '・' +
+            (x.actual ? fmtDist(x.dist) : '直線約 ' + fmtDist(x.dist)) + '</button>';
         }).join('') + '</div>';
       }
     }
@@ -329,6 +338,22 @@ if (typeof document !== 'undefined') {
       window.open('https://www.google.com/maps/dir/?api=1&destination=' +
         s.lat + ',' + s.lng + '&travelmode=walking', '_blank');
     };
+    if (s.active && s.rent < 3) {
+      var sugNow = lowSuggestions(state.stations, s);
+      if (sugNow.length) {
+        var selId = s.id;
+        fetchWalkDistances(s, sugNow).then(function (j) {
+          if (state.selectedId !== selId) return;
+          var btns = box.querySelectorAll('.sug-btn');
+          sugNow.forEach(function (x, i) {
+            var d = j.distances[0][i + 1];
+            if (d != null && isFinite(d) && btns[i]) {
+              btns[i].textContent = x.name + '・可借 ' + x.rent + '・' + fmtDist(d);
+            }
+          });
+        }).catch(function () {});
+      }
+    }
     Array.prototype.forEach.call(box.querySelectorAll('.sug-btn'), function (b) {
       b.onclick = function () {
         var id = b.getAttribute('data-id');
@@ -349,6 +374,61 @@ if (typeof document !== 'undefined') {
     renderCard();
   }
 
+  function fetchWalkDistances(from, targets) {
+    var coords = from.lng + ',' + from.lat + ';' + targets.map(function (t) {
+      return t.lng + ',' + t.lat;
+    }).join(';');
+    var qs = '?sources=0&annotations=distance,duration';
+    function tryUrl(i) {
+      if (i >= ROUTE_URLS.length) return Promise.reject(new Error('route'));
+      return fetch(ROUTE_URLS[i] + coords + qs).then(function (r) {
+        if (!r.ok) throw new Error(r.status);
+        return r.json();
+      }).then(function (j) {
+        if (!j || j.code !== 'Ok' || !j.distances || !j.distances[0]) {
+          throw new Error('route');
+        }
+        return j;
+      }).catch(function () { return tryUrl(i + 1); });
+    }
+    return tryUrl(0);
+  }
+
+  /* 先直線篩最近約 10 站，再算實際步行距離排序；移動 >50m 才重算 */
+  function enrichWalkDistances() {
+    var center = state.center;
+    var moved = routeCache.lat == null ||
+      haversine(center.lat, center.lng, routeCache.lat, routeCache.lng) > 50;
+    if (moved) routeCache = { lat: center.lat, lng: center.lng, map: {} };
+    var candidates = state.nearby.slice(0, 10);
+    var missing = candidates.filter(function (s) { return !routeCache.map[s.id]; });
+    function apply() {
+      state.nearby.forEach(function (s) {
+        var hit = routeCache.map[s.id];
+        if (hit) { s.dist = hit.dist; s.walkMin = hit.walkMin; s.actual = true; }
+      });
+      state.nearby.sort(function (a, b) { return a.dist - b.dist; });
+      renderMarkers(false);
+      renderCard();
+    }
+    if (!missing.length) { apply(); return; }
+    var token = ++routeToken;
+    fetchWalkDistances(center, missing).then(function (j) {
+      if (token !== routeToken) return;
+      missing.forEach(function (s, i) {
+        var d = j.distances[0][i + 1];
+        var dur = j.durations && j.durations[0] ? j.durations[0][i + 1] : null;
+        if (d != null && isFinite(d)) {
+          routeCache.map[s.id] = {
+            dist: d,
+            walkMin: Math.max(1, Math.ceil((dur != null ? dur : d / 1.33) / 60))
+          };
+        }
+      });
+      apply();
+    }).catch(function () { /* 路由失敗：保留直線距離，卡片標「直線約」 */ });
+  }
+
   function refreshNearby(fit) {
     state.nearby = filterStations(state.stations, state.center, state.radius);
     if (state.selectedId &&
@@ -360,6 +440,7 @@ if (typeof document !== 'undefined') {
     $('status').textContent = state.nearby.length + ' 站・資料 ' +
       (state.updatedAt ? timeLabel(state.updatedAt) : '—') +
       (state.fromCache ? '（上次成功資料）' : '');
+    enrichWalkDistances();
   }
 
   function fetchJson(url) {
