@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>YouBike 分享版</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#17100a">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    font-family: "Noto Sans TC", "PingFang TC", sans-serif;
+    background: #17100a; color: #f5ead9;
+    display: flex; flex-direction: column; overflow-x: hidden;
+  }
+  .wrap { padding: 10px 12px 0; display: flex; flex-direction: column; gap: 8px; }
+  .row { display: flex; gap: 8px; }
+  .btn {
+    flex: 1; border: 1.5px solid #fb923c; background: transparent; color: #fb923c;
+    border-radius: 999px; padding: 10px 6px; font-size: 16px; font-weight: 700;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .btn-solid { background: #fb923c; color: #2a1602; border-color: #fb923c; }
+  .search-input {
+    flex: 1; min-width: 0; border: 1.5px solid #4a3826; background: #241a10; color: #f5ead9;
+    border-radius: 999px; padding: 10px 16px; font-size: 16px; outline: none;
+  }
+  .search-btn { flex: 0 0 96px; }
+  .chips { display: flex; gap: 6px; }
+  .chip {
+    flex: 1; border: 1.5px solid #4a3826; background: #241a10;
+    color: #cbb894; border-radius: 999px; padding: 8px 2px; font-size: 15px; font-weight: 700;
+    white-space: nowrap;
+  }
+  .chip-on { background: #fb923c; color: #2a1602; border-color: #fb923c; }
+  #locHint {
+    display: none; font-size: 13px; color: #fbbf24; background: #33240d;
+    border-radius: 8px; padding: 6px 10px;
+  }
+  #searchResults { display: flex; flex-direction: column; gap: 4px; }
+  .result {
+    text-align: left; border: 1px solid #4a3826; background: #241a10; color: #f5ead9;
+    border-radius: 10px; padding: 9px 12px; font-size: 15px;
+  }
+  .result small { display: block; color: #cbb894; font-size: 12px; margin-top: 2px; }
+  .result-loading { font-size: 13px; color: #cbb894; padding: 4px 2px; }
+  #map {
+    flex: 1; min-height: 320px; margin: 10px 12px 0; border-radius: 16px;
+    border: 1px solid #4a3826; z-index: 0;
+  }
+  .pin-wrap { background: transparent; border: none; }
+  .pin {
+    width: 40px; height: 40px; border-radius: 50%; border: 2.5px solid #fff;
+    color: #fff; font-weight: 800; font-size: 16px;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 1px 5px rgba(0,0,0,.45);
+  }
+  .pin-nearest { outline: 3px solid #fb923c; outline-offset: 2px; }
+  .my-dot {
+    width: 20px; height: 20px; margin: 0 auto; border-radius: 50%;
+    background: #2563eb; border: 3px solid #fff;
+    box-shadow: 0 0 0 6px rgba(37,99,235,.35), 0 1px 5px rgba(0,0,0,.5);
+  }
+  .my-label {
+    margin-top: 3px; text-align: center; font-size: 12px; font-weight: 700; color: #1e3a8a;
+    text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff;
+    white-space: nowrap;
+  }
+  #card { display: none; padding: 10px 12px 0; }
+  .card {
+    position: relative; display: flex; flex-direction: column;
+    background: #1f150c; border: 1px solid #4a3826; border-radius: 16px; padding: 14px;
+  }
+  .card-name { font-size: 21px; font-weight: 800; line-height: 1.25; word-break: break-word; padding-right: 28px; }
+  .card-bottom {
+    display: flex; gap: 10px; align-items: center;
+    border-top: 1px solid #4a3826; margin-top: 10px; padding-top: 10px;
+  }
+  .card-info { flex: 1; min-width: 0; }
+  .badge {
+    align-self: flex-start; margin-top: 6px; background: #7c2d12; color: #fdba74;
+    border-radius: 999px; padding: 3px 12px; font-size: 14px; font-weight: 700;
+  }
+  .card-addr { color: #cbb894; font-size: 15px; word-break: break-word; }
+  .card-dist { margin-top: 9px; display: flex; align-items: center; gap: 10px; font-size: 15px; }
+  .dist-chip { background: #33240d; color: #fcd9a8; border-radius: 999px; padding: 4px 14px; font-weight: 700; }
+  .warn { margin-top: 10px; color: #f87171; font-weight: 800; font-size: 15px; }
+  .suggest { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .sug-btn {
+    text-align: left; border: 1px solid #7c2d12; background: #2a1a0d; color: #fdba74;
+    border-radius: 10px; padding: 8px 12px; font-size: 14px;
+  }
+  .card-right { flex: 0 0 auto; text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+  .rent { font-size: 28px; font-weight: 900; line-height: 1.1; white-space: nowrap; }
+  .rent small { font-size: 15px; font-weight: 700; }
+  .ret { color: #fca5a5; font-size: 16px; font-weight: 700; white-space: nowrap; }
+  .nav-btn {
+    margin-top: 6px; width: 34px; height: 34px; border-radius: 50%;
+    border: 2px solid #fb923c; background: transparent; color: #fb923c;
+    font-size: 15px; transform: rotate(-45deg);
+  }
+  .card-close {
+    position: absolute; top: 6px; right: 8px; border: none; background: transparent;
+    color: #cbb894; font-size: 17px; padding: 4px;
+  }
+  #status { padding: 8px 14px 4px; font-size: 13px; color: #a68d64; }
+  #hint { padding: 0 14px 12px; font-size: 12px; color: #8a7350; }
+  .leaflet-control-attribution { font-size: 10px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="row">
+      <button class="btn btn-solid" id="locateBtn">📍 <span id="centerLabel">我的位置</span></button>
+      <button class="btn" id="refreshBtn">↻ 重新整理</button>
+    </div>
+    <div class="row">
+      <input class="search-input" id="searchInput" type="search"
+             placeholder="搜尋站名或地點，查附近 YouBike">
+      <button class="btn btn-solid search-btn" id="searchBtn">🔍 搜尋</button>
+    </div>
+    <div id="searchResults"></div>
+    <div class="chips">
+      <button class="chip" data-r="500">500 公尺</button>
+      <button class="chip chip-on" data-r="1000">1 公里</button>
+      <button class="chip" data-r="2000">2 公里</button>
+      <button class="chip" data-r="3000">3 公里</button>
+      <button class="chip" data-r="5000">5 公里</button>
+    </div>
+    <div id="locHint"></div>
+  </div>
+  <div id="map"></div>
+  <div id="card"></div>
+  <div id="status">載入中…</div>
+  <div id="hint">提示：瀏覽器選單「加入主畫面」可像 App 一樣開啟；需網路載入地圖與即時資料。</div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+'use strict';
+/* YouBike APK - pure functions first (node-testable), DOM app after. */
+var TAIPEI_URL = 'https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json';
+var NTPC_URL = 'https://data.ntpc.gov.tw/api/datasets/010E5B15-3823-4B20-B401-B1CF000550C5/json?page=0&size=10000';
+var OFFICIAL_URL = 'https://apis.youbike.com.tw/json/station-yb2.json';
+
+function cleanName(s) {
+  return String(s || '').replace(/^YouBike2\.0_/, '').trim();
+}
+function num(v) { var n = Number(v); return isFinite(n) ? n : 0; }
+
+function normalizeTaipei(rows) {
+  return (rows || []).map(function (r) {
+    return {
+      id: 'tp-' + r.sno, name: cleanName(r.sna), area: r.sarea || '', addr: r.ar || '',
+      active: String(r.act) === '1',
+      rent: num(r.available_rent_bikes), ret: num(r.available_return_bikes),
+      lat: num(r.latitude), lng: num(r.longitude), mday: r.mday || ''
+    };
+  }).filter(function (s) { return s.lat && s.lng; });
+}
+function normalizeNtpc(rows) {
+  return (rows || []).map(function (r) {
+    return {
+      id: 'nt-' + r.sno, name: cleanName(r.sna), area: r.sarea || '', addr: r.ar || '',
+      active: String(r.act) === '1',
+      rent: num(r.sbi_quantity), ret: num(r.bemp),
+      lat: num(r.lat), lng: num(r.lng), mday: r.mday || ''
+    };
+  }).filter(function (s) { return s.lat && s.lng; });
+}
+function normalizeOfficial(rows) {
+  return (rows || []).filter(function (r) {
+    return r.area_code === '00' || r.area_code === '05';
+  }).map(function (r) {
+    return {
+      id: 'yb-' + r.station_no, name: cleanName(r.name_tw), area: r.district_tw || '',
+      addr: r.address_tw || '', active: Number(r.status) === 1,
+      rent: num(r.available_spaces), ret: num(r.empty_spaces),
+      lat: num(r.lat), lng: num(r.lng), mday: r.updated_at || ''
+    };
+  }).filter(function (s) { return s.lat && s.lng; });
+}
+function haversine(lat1, lng1, lat2, lng2) {
+  var R = 6371000, p = Math.PI / 180;
+  var dLat = (lat2 - lat1) * p, dLng = (lng2 - lng1) * p;
+  var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * p) * Math.cos(lat2 * p) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+function colorFor(s) {
+  var total = s.rent + s.ret;
+  if (!s.active || total === 0) return '#8a8a8a';
+  var ratio = s.rent / total;
+  if (ratio <= 1 / 3) return '#e03131';
+  if (ratio < 2 / 3) return '#f08c00';
+  return '#e8a317';
+}
+function filterStations(stations, center, radiusM) {
+  return stations.map(function (s) {
+    var d = haversine(center.lat, center.lng, s.lat, s.lng);
+    return Object.assign({}, s, { dist: d, walkMin: Math.max(1, Math.ceil(d / 80)) });
+  }).filter(function (s) { return s.dist <= radiusM; })
+    .sort(function (a, b) { return a.dist - b.dist; });
+}
+function nearestWithBikes(list) {
+  for (var i = 0; i < list.length; i++) if (list[i].active && list[i].rent > 0) return list[i];
+  return null;
+}
+function lowSuggestions(all, station) {
+  return all.filter(function (s) { return s.id !== station.id && s.active && s.rent >= 3; })
+    .map(function (s) {
+      return Object.assign({}, s, { dist: haversine(station.lat, station.lng, s.lat, s.lng) });
+    }).sort(function (a, b) { return a.dist - b.dist; }).slice(0, 3);
+}
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { cleanName: cleanName, normalizeTaipei: normalizeTaipei,
+    normalizeNtpc: normalizeNtpc, haversine: haversine, colorFor: colorFor,
+    filterStations: filterStations, nearestWithBikes: nearestWithBikes,
+    lowSuggestions: lowSuggestions };
+}
+
+/* ---------------- DOM app ---------------- */
+if (typeof document !== 'undefined') {
+  var state = {
+    center: { lat: 25.0478, lng: 121.5170, label: '台北車站' },
+    myPos: null, radius: 1000, stations: [], nearby: [],
+    selectedId: null, updatedAt: null, fromCache: false
+  };
+  var map, markerLayer, myMarker;
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function fmtDist(d) {
+    return d < 1000 ? Math.round(d) + ' 公尺' : (d / 1000).toFixed(1) + ' 公里';
+  }
+  function timeLabel(ts) {
+    var d = new Date(ts);
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' +
+      String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+
+  function initMap() {
+    map = L.map('map', { zoomControl: true, attributionControl: true })
+      .setView([state.center.lat, state.center.lng], 15);
+    L.tileLayer('https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}', {
+      maxZoom: 19, attribution: '內政部國土測繪中心'
+    }).addTo(map);
+    markerLayer = L.layerGroup().addTo(map);
+    map.on('click', function () { selectStation(null); });
+  }
+
+  function renderMarkers(fit) {
+    markerLayer.clearLayers();
+    var nearest = nearestWithBikes(state.nearby);
+    state.nearby.forEach(function (s) {
+      var isNear = nearest && s.id === nearest.id;
+      var icon = L.divIcon({
+        className: 'pin-wrap',
+        html: '<div class="pin' + (isNear ? ' pin-nearest' : '') +
+          '" style="background:' + colorFor(s) + '">' + s.rent + '</div>',
+        iconSize: [40, 40], iconAnchor: [20, 20]
+      });
+      L.marker([s.lat, s.lng], { icon: icon })
+        .on('click', function (e) {
+          if (e.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
+          selectStation(s.id);
+        }).addTo(markerLayer);
+    });
+    if (myMarker) { map.removeLayer(myMarker); myMarker = null; }
+    var me = state.myPos || state.center;
+    myMarker = L.marker([me.lat, me.lng], {
+      icon: L.divIcon({
+        className: 'pin-wrap',
+        html: '<div class="my-dot"></div><div class="my-label">' +
+          esc(state.myPos ? '我的位置' : state.center.label) + '</div>',
+        iconSize: [80, 44], iconAnchor: [40, 14]
+      }), zIndexOffset: 1000, interactive: false
+    }).addTo(map);
+    if (fit && state.nearby.length) {
+      var pts = state.nearby.map(function (s) { return [s.lat, s.lng]; });
+      pts.push([me.lat, me.lng]);
+      map.fitBounds(pts, { padding: [48, 48] });
+    }
+  }
+
+  function renderCard() {
+    var box = $('card');
+    var s = null;
+    for (var i = 0; i < state.nearby.length; i++) {
+      if (state.nearby[i].id === state.selectedId) s = state.nearby[i];
+    }
+    if (!s) { box.innerHTML = ''; box.style.display = 'none'; return; }
+    var nearest = nearestWithBikes(state.nearby);
+    var isNear = nearest && s.id === nearest.id;
+    var html = '<div class="card">' +
+      '<button class="card-close" id="cardClose" aria-label="關閉">✕</button>' +
+      '<div class="card-name">' + esc(s.name) + '</div>' +
+      (isNear ? '<div class="badge">步行最近有車</div>' : '') +
+      '<div class="card-bottom"><div class="card-info">' +
+      '<div class="card-addr">' + esc(s.area) + (s.area && s.addr ? '・' : '') + esc(s.addr) + '</div>' +
+      '<div class="card-dist"><span class="dist-chip">' + fmtDist(s.dist) + '</span>' +
+      '<span>步行約 ' + s.walkMin + ' 分鐘</span></div></div>' +
+      '<div class="card-right">' +
+      '<div class="rent" style="color:' + colorFor(s) + '">' + s.rent + ' <small>可借</small></div>' +
+      '<div class="ret">可還 ' + s.ret + '</div>' +
+      '<button class="nav-btn" id="navBtn" aria-label="步行導航">➤</button>' +
+      '</div></div>';
+    if (!s.active) {
+      html += '<div class="warn">此站暫停營運</div>';
+    } else if (s.rent < 3) {
+      html += '<div class="warn">可借少於 3 台，請考慮鄰近站</div>';
+      var sug = lowSuggestions(state.stations, s);
+      if (sug.length) {
+        html += '<div class="suggest">' + sug.map(function (x) {
+          return '<button class="sug-btn" data-id="' + esc(x.id) + '">' + esc(x.name) +
+            '・可借 ' + x.rent + '・' + fmtDist(x.dist) + '</button>';
+        }).join('') + '</div>';
+      }
+    }
+    html += '</div>';
+    box.innerHTML = html;
+    box.style.display = 'block';
+    $('cardClose').onclick = function () { selectStation(null); };
+    $('navBtn').onclick = function () {
+      window.open('https://www.google.com/maps/dir/?api=1&destination=' +
+        s.lat + ',' + s.lng + '&travelmode=walking', '_blank');
+    };
+    Array.prototype.forEach.call(box.querySelectorAll('.sug-btn'), function (b) {
+      b.onclick = function () {
+        var id = b.getAttribute('data-id');
+        var target = null;
+        state.stations.forEach(function (x) { if (x.id === id) target = x; });
+        if (target) {
+          state.center = { lat: target.lat, lng: target.lng, label: target.name };
+          refreshNearby(true);
+          selectStation(id);
+        }
+      };
+    });
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function selectStation(id) {
+    state.selectedId = id;
+    renderCard();
+  }
+
+  function refreshNearby(fit) {
+    state.nearby = filterStations(state.stations, state.center, state.radius);
+    if (state.selectedId &&
+        !state.nearby.some(function (s) { return s.id === state.selectedId; })) {
+      state.selectedId = null;
+    }
+    renderMarkers(fit);
+    renderCard();
+    $('status').textContent = state.nearby.length + ' 站・資料 ' +
+      (state.updatedAt ? timeLabel(state.updatedAt) : '—') +
+      (state.fromCache ? '（上次成功資料）' : '');
+  }
+
+  function fetchJson(url) {
+    return fetch(url, { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error(r.status);
+      return r.json();
+    });
+  }
+
+  function loadData(fit) {
+    $('status').textContent = '更新中…';
+    return Promise.allSettled([fetchJson(TAIPEI_URL), fetchJson(NTPC_URL)])
+      .then(function (res) {
+        var tp = res[0].status === 'fulfilled' ? normalizeTaipei(res[0].value) : [];
+        var nt = res[1].status === 'fulfilled' ? normalizeNtpc(res[1].value) : [];
+        if (tp.length && nt.length) return tp.concat(nt);
+        // 任一開放資料被擋時，退官方即時 feed（CORS 開放，含雙北）
+        return fetchJson(OFFICIAL_URL).then(function (rows) {
+          var off = normalizeOfficial(rows);
+          return off.length ? off : tp.concat(nt);
+        }).catch(function () { return tp.concat(nt); });
+      }).then(function (all) {
+        if (all.length) {
+          state.stations = all;
+          state.updatedAt = Date.now();
+          state.fromCache = false;
+          try {
+            localStorage.setItem('youbike-cache', JSON.stringify(
+              { at: state.updatedAt, stations: all }));
+          } catch (e) {}
+        } else {
+          try {
+            var c = JSON.parse(localStorage.getItem('youbike-cache') || 'null');
+            if (c && c.stations && c.stations.length) {
+              state.stations = c.stations;
+              state.updatedAt = c.at;
+              state.fromCache = true;
+            }
+          } catch (e) {}
+          if (!state.stations.length) {
+            $('status').textContent = '資料抓取失敗，請檢查網路後重新整理';
+            return;
+          }
+        }
+        refreshNearby(fit);
+      });
+  }
+
+  function setCenter(lat, lng, label, isMine) {
+    state.center = { lat: lat, lng: lng, label: label };
+    if (isMine) state.myPos = { lat: lat, lng: lng };
+    $('centerLabel').textContent = label;
+    map.setView([lat, lng], Math.max(map.getZoom(), 15));
+    refreshNearby(true);
+  }
+
+  window.onLocation = function (lat, lng) {
+    $('locHint').style.display = 'none';
+    setCenter(lat, lng, '我的位置', true);
+  };
+  window.onLocationDenied = function () {
+    var h = $('locHint');
+    h.textContent = '定位權限被拒絕，以搜尋中心顯示';
+    h.style.display = 'block';
+  };
+
+  function doSearch() {
+    var q = $('searchInput').value.trim();
+    var box = $('searchResults');
+    if (!q) { box.innerHTML = ''; return; }
+    var hits = state.stations.filter(function (s) {
+      return s.name.indexOf(q) >= 0 || s.addr.indexOf(q) >= 0;
+    }).slice(0, 8);
+    box.innerHTML = hits.map(function (s) {
+      return '<button class="result" data-kind="station" data-id="' + esc(s.id) + '">' +
+        esc(s.name) + '<small>' + esc(s.area) + '・可借 ' + s.rent + '</small></button>';
+    }).join('') + '<div class="result-loading">地點搜尋中…</div>';
+    bindResults(box);
+    fetch('https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=tw&q=' +
+      encodeURIComponent(q))
+      .then(function (r) { return r.json(); })
+      .then(function (places) {
+        var loading = box.querySelector('.result-loading');
+        if (loading) loading.remove();
+        places.forEach(function (p) {
+          var b = document.createElement('button');
+          b.className = 'result';
+          b.setAttribute('data-kind', 'place');
+          b.setAttribute('data-lat', p.lat);
+          b.setAttribute('data-lng', p.lon);
+          b.setAttribute('data-label', p.display_name.split(',')[0]);
+          b.innerHTML = esc(p.display_name.split(',')[0]) + '<small>地點</small>';
+          box.appendChild(b);
+        });
+        bindResults(box);
+        if (!box.children.length) box.innerHTML = '<div class="result-loading">找不到</div>';
+      })
+      .catch(function () {
+        var loading = box.querySelector('.result-loading');
+        if (loading) loading.textContent = hits.length ? '' : '找不到';
+      });
+  }
+  function bindResults(box) {
+    Array.prototype.forEach.call(box.querySelectorAll('.result'), function (b) {
+      b.onclick = function () {
+        box.innerHTML = '';
+        if (b.getAttribute('data-kind') === 'station') {
+          var id = b.getAttribute('data-id');
+          var s = null;
+          state.stations.forEach(function (x) { if (x.id === id) s = x; });
+          if (s) {
+            setCenter(s.lat, s.lng, s.name, false);
+            selectStation(id);
+          }
+        } else {
+          setCenter(Number(b.getAttribute('data-lat')),
+            Number(b.getAttribute('data-lng')),
+            b.getAttribute('data-label'), false);
+        }
+      };
+    });
+  }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    initMap();
+    Array.prototype.forEach.call(document.querySelectorAll('.chip'), function (chip) {
+      chip.onclick = function () {
+        document.querySelectorAll('.chip').forEach(function (c) {
+          c.classList.remove('chip-on');
+        });
+        chip.classList.add('chip-on');
+        state.radius = Number(chip.getAttribute('data-r'));
+        refreshNearby(true);
+      };
+    });
+    $('searchBtn').onclick = doSearch;
+    $('searchInput').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') doSearch();
+    });
+    $('locateBtn').onclick = function () {
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          function (p) { window.onLocation(p.coords.latitude, p.coords.longitude); },
+          function () { window.onLocationDenied(); },
+          { enableHighAccuracy: true, timeout: 10000 });
+      } else {
+        window.onLocationDenied();
+      }
+    };
+    $('refreshBtn').onclick = function () { loadData(false); };
+    loadData(true).then(function () { $('locateBtn').click(); });
+    setInterval(function () { loadData(false); }, 180000);
+  });
+}
+
+  </script>
+</body>
+</html>
