@@ -97,6 +97,7 @@
   .card-right { flex: 0 0 auto; text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
   .rent { font-size: 28px; font-weight: 900; line-height: 1.1; white-space: nowrap; }
   .rent small { font-size: 15px; font-weight: 700; }
+  .eyb { color: #fde68a; font-size: 16px; font-weight: 800; white-space: nowrap; }
   .ret { color: #fca5a5; font-size: 16px; font-weight: 700; white-space: nowrap; }
   .nav-btn {
     margin-top: 6px; width: 34px; height: 34px; border-radius: 50%;
@@ -153,7 +154,7 @@ function normalizeTaipei(rows) {
     return {
       id: 'tp-' + r.sno, name: cleanName(r.sna), area: r.sarea || '', addr: r.ar || '',
       active: String(r.act) === '1',
-      rent: num(r.available_rent_bikes), ret: num(r.available_return_bikes),
+      rent: num(r.available_rent_bikes), ret: num(r.available_return_bikes), eyb: null, sno: String(r.sno||''),
       lat: num(r.latitude), lng: num(r.longitude), mday: r.mday || ''
     };
   }).filter(function (s) { return s.lat && s.lng; });
@@ -163,7 +164,7 @@ function normalizeNtpc(rows) {
     return {
       id: 'nt-' + r.sno, name: cleanName(r.sna), area: r.sarea || '', addr: r.ar || '',
       active: String(r.act) === '1',
-      rent: num(r.sbi_quantity), ret: num(r.bemp),
+      rent: num(r.sbi_quantity), ret: num(r.bemp), eyb: num(r.eyb_quantity), sno: String(r.sno||''),
       lat: num(r.lat), lng: num(r.lng), mday: r.mday || ''
     };
   }).filter(function (s) { return s.lat && s.lng; });
@@ -176,6 +177,7 @@ function normalizeOfficial(rows) {
       id: 'yb-' + r.station_no, name: cleanName(r.name_tw), area: r.district_tw || '',
       addr: r.address_tw || '', active: Number(r.status) === 1,
       rent: num(r.available_spaces), ret: num(r.empty_spaces),
+      eyb: num(r.available_spaces_detail && r.available_spaces_detail.eyb),
       lat: num(r.lat), lng: num(r.lng), mday: r.updated_at || ''
     };
   }).filter(function (s) { return s.lat && s.lng; });
@@ -322,6 +324,7 @@ if (typeof document !== 'undefined') {
       '<div class="card-right">' +
       '<div class="rent" style="color:' + colorFor(s) + '">' + s.rent + ' <small>可借</small></div>' +
       '<div class="ret">可還 ' + s.ret + '</div>' +
+      (s.eyb != null ? '<div class="eyb">⚡電輔 ' + s.eyb + '</div>' : '') +
       '<button class="nav-btn" id="navBtn" aria-label="步行導航">➤</button>' +
       '</div></div>';
     if (!s.active) {
@@ -514,10 +517,18 @@ if (typeof document !== 'undefined') {
 
   function loadData(fit) {
     $('status').textContent = '更新中…';
-    return Promise.allSettled([fetchJson(TAIPEI_URL), fetchJson(NTPC_URL)])
+    return Promise.allSettled([fetchJson(TAIPEI_URL), fetchJson(NTPC_URL), fetchJson(OFFICIAL_URL)])
       .then(function (res) {
         var tp = res[0].status === 'fulfilled' ? normalizeTaipei(res[0].value) : [];
         var nt = res[1].status === 'fulfilled' ? normalizeNtpc(res[1].value) : [];
+        var offRows = res[2].status === 'fulfilled' ? res[2].value : [];
+        var eybMap = {};
+        (offRows || []).forEach(function (r) {
+          if (r.available_spaces_detail) eybMap[String(r.station_no)] = num(r.available_spaces_detail.eyb);
+        });
+        tp.concat(nt).forEach(function (st) {
+          if (st.eyb == null && eybMap[st.sno] != null) st.eyb = eybMap[st.sno];
+        });
         if (tp.length && nt.length) return tp.concat(nt);
         // 任一開放資料被擋時，退官方即時 feed（CORS 開放，含雙北）
         return fetchJson(OFFICIAL_URL).then(function (rows) {
